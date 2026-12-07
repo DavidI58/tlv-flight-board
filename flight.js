@@ -348,61 +348,71 @@ function renderPosition(state) {
 
 const MIN_HISTORY = 8;   // below this, a range says more about chance than about the flight
 
-// Context, not a forecast (D-3): a range of past delays, never one number for this flight.
+// Context, not a forecast (D-3): what past landings of this flight number were like, in
+// one plain sentence, with how often it happened below. Under MIN_HISTORY landings the
+// section is not shown at all.
 function renderHistory(state) {
   const section = $("history");
   const box = $("hist");
   box.textContent = "";
-  const show = link && ["notyet", "scheduled", "airborne", "nopos"].includes(state) &&
-               (!flight || flight.CHAORD === "A") && (demo || TLV.STATS_API);
-  section.hidden = !show;
-  if (!show) return;
-  const note = text => box.append(el("div", "hist-note", text));
-  if (stats === null) { note("טוען…"); return; }
-  if (stats === "error") { note("ההיסטוריה לא זמינה כרגע."); return; }
+  let show = link && ["notyet", "scheduled", "airborne", "nopos"].includes(state) &&
+             (!flight || flight.CHAORD === "A") && (demo || TLV.STATS_API) && Array.isArray(stats);
 
   // The number the link asked for, if it has history; otherwise the code with the most.
-  const lead = flight ? primaryCode(flight, link.key) : link.label;
-  const keyOf = r => norm(r.airline + r.flight_no);
-  const row = stats.find(r => keyOf(r) === norm(lead.replace(/\s0*/, ""))) ||
-              [...stats].sort((a, b) => b.n - a.n)[0];
-  if (!row || row.n < MIN_HISTORY) {
-    note(row
-      ? `עוד אין מספיק היסטוריה לטיסה הזו: ${row.n} נחיתות נרשמו, וצריך לפחות ${MIN_HISTORY} כדי לומר משהו.`
-      : "עוד אין היסטוריה לטיסה הזו.");
-    return;
+  let row = null;
+  if (show) {
+    const lead = flight ? primaryCode(flight, link.key) : link.label;
+    const keyOf = r => norm(r.airline + r.flight_no);
+    row = stats.find(r => keyOf(r) === norm(lead.replace(/\s0*/, ""))) || [...stats].sort((a, b) => b.n - a.n)[0];
+    show = !!row && row.n >= MIN_HISTORY;
   }
-  const label = `${row.airline} ${row.flight_no}`;
+  section.hidden = !show;
+  if (!show) return;
+
+  const c = classifyHistory(row);
+  box.append(el("div", "hist-head", c.head));
+  box.append(el("div", "hist-detail", c.detail));
   const since = row.first_day.split("-").reverse().slice(0, 2).map(Number).join(".");
-  box.append(historyHeadline(row.p25, row.p75));
   const basis = el("div", "hist-basis");
-  basis.append(`לפי ${row.n} נחיתות של `, code(label), ` מאז ${since} · ב-${row.pct_over_15}% מהן איחור של יותר מ-15 דק׳ · חציון: ${delayWord(row.p50)}`);
+  basis.append(`לפי ${row.n} הנחיתות של `, code(`${row.airline} ${row.flight_no}`), ` מאז ${since}`);
+  if (row.n_expected && row.n / row.n_expected < 0.8) basis.append(" (לחלק מהטיסות לא נרשמה שעת נחיתה)");
+  basis.append(". זה מה שקרה בטיסות קודמות, לא תחזית: השעה בכרטיס היא העדכנית.");
   box.append(basis);
-  if (row.n_expected && row.n / row.n_expected < 0.8) {
-    note(`לחלק מהטיסות לא נרשמה שעת נחיתה (${row.n} מתוך ${row.n_expected}), ולכן המדגם חלקי.`);
-  }
-  note("לפי שעות הנחיתה שפרסמה רשות שדות התעופה. זה מה שקרה בטיסות קודמות, לא תחזית לטיסה הזו: השעה בכרטיס היא העדכנית.");
 }
 
-// The answer in one line: "usually lands 5-20 min late". The range is the middle half of
-// past landings (p25..p75); numbers sit in an LTR island so "7–29" does not flip.
-function historyHeadline(lo, hi) {
-  const h = el("div", "hist-head");
-  const nums = (a, b) => { const n = el("bdi", "hist-range", `${a}–${b}`); n.dir = "ltr"; return n; };
-  if (Math.abs(lo) <= 2 && Math.abs(hi) <= 2) {
-    h.append("בדרך כלל נוחתת ", el("span", "hist-range", "בזמן"));
-  } else if (lo >= 0) {
-    h.append("בדרך כלל נוחתת באיחור של ", nums(lo, hi), " דק׳");
-  } else if (hi <= 0) {
-    h.append("בדרך כלל נוחתת ", nums(-hi, -lo), " דק׳ לפני הזמן");
-  } else {
-    h.append("בדרך כלל נוחתת בין ", el("span", "hist-range", `${-lo} דק׳ לפני הזמן`), " ל-",
-             el("span", "hist-range", `${hi} דק׳ איחור`));
-  }
-  return h;
-}
+// Delay = published landing time minus scheduled time (minutes; negative = early).
+// p25/p50/p75 are the quarter, half and three-quarter points of past landings; pct_* are
+// shares of landings. Thresholds were chosen on the real data (07.12.2026, 260 flight
+// numbers): most flights land early, since schedules include slack.
+function classifyHistory(r) {
+  const tenths = pct => Math.round((pct ?? 0) / 10);
+  const howOften = (pct, what) => {
+    const t = tenths(pct);
+    if (t <= 0) return `כמעט אף פעם ${what.never}.`;
+    if (t >= 10) return `כמעט תמיד ${what.always}.`;
+    return `בערך ${t} מתוך 10 נחיתות ${what.some}.`;
+  };
+  const late15 = { never: "לא מאחרת ביותר מרבע שעה", always: "מאחרת ביותר מרבע שעה", some: "היו באיחור של יותר מרבע שעה" };
+  const late30 = { never: "לא מאחרת ביותר מחצי שעה", always: "מאחרת ביותר מחצי שעה", some: "היו באיחור של יותר מחצי שעה" };
+  const early10 = { never: "לא נוחתת יותר מ-10 דק׳ לפני הזמן", always: "נוחתת יותר מ-10 דק׳ לפני הזמן", some: "נחתו יותר מ-10 דק׳ לפני הזמן" };
+  const about = m => { const r5 = Math.max(5, Math.round(Math.abs(m) / 5) * 5); return r5 === 60 ? "כשעה" : r5 === 30 ? "כחצי שעה" : r5 === 15 ? "כרבע שעה" : `כ-${r5} דק׳`; };
 
-const delayWord = m => m === 0 ? "בזמן" : m > 0 ? `${m} דק׳ איחור` : `${-m} דק׳ לפני הזמן`;
+  if (r.p50 <= -10 && r.p75 <= 0)
+    return { head: `בדרך כלל נוחתת מוקדם, ${about(r.p50)} לפני הזמן`, detail: howOften(r.pct_early_10, early10) };
+  if (r.p75 <= 10)
+    return { head: "בדרך כלל נוחתת בזמן", detail: howOften(r.pct_over_15, late15) };
+  if (r.p25 <= 5 && r.p75 >= 45)
+    return { head: "זמני הנחיתה שלה משתנים מאוד", detail: `לפעמים בזמן, אבל ${howOften(r.pct_over_30, late30)}` };
+  if (r.p50 < 15 && (r.pct_over_15 ?? 0) < 35)
+    return { head: "לרוב בזמן, אבל לפעמים מאחרת", detail: howOften(r.pct_over_15, late15) };
+  if (r.p50 < 15)
+    return { head: "מאחרת לעיתים קרובות", detail: howOften(r.pct_over_15, late15) };
+  if (r.p50 < 30)
+    return { head: `בדרך כלל מאחרת, ${about(r.p50)}`, detail: howOften(r.pct_over_15, late15) };
+  if (r.p50 < 60)
+    return { head: `בדרך כלל מאחרת, ${about(r.p50)}`, detail: howOften(r.pct_over_30, late30) };
+  return { head: "בדרך כלל מאחרת בשעה ויותר", detail: howOften(r.pct_over_30, late30) };
+}
 
 const sourceName = s => s === "adsb.lol" ? "adsb.lol (ODbL)" : s || "";
 
@@ -484,7 +494,7 @@ function demoData(kind) {
 function demoStats(kind) {
   if (kind === "nopos") return [{ airline: "FR", flight_no: "1234", n: 5, n_expected: 6 }];
   return [{ airline: "LY", flight_no: "324", n: 17, n_expected: 21, p25: -6, p50: 8, p75: 24, pct_over_15: 35,
-            first_day: "2026-11-11", last_day: "2026-12-02" }];
+            pct_early_10: 12, pct_over_30: 12, first_day: "2026-11-11", last_day: "2026-12-02" }];
 }
 
 function demoPosition(kind) {

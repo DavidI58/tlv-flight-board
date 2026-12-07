@@ -78,5 +78,7 @@ CREATE TABLE IF NOT EXISTS flight_stats (
     first_day     TEXT,
     last_day      TEXT,
     computed_at   TEXT NOT NULL,
+    pct_early_10  INTEGER,            -- % of n more than 10 minutes early   (added 07.12.2026)
+    pct_over_30   INTEGER,            -- % of n more than 30 minutes late    (added 07.12.2026)
     PRIMARY KEY (airline, flight_no)
 );

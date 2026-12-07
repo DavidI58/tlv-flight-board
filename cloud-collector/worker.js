@@ -67,7 +67,8 @@ export default {
       if (!wanted.length) return json({ error: "bad_flight", hint: "?flight=LY324" }, 400, cors);
       const where = wanted.map(() => "(airline = ? AND flight_no = ?)").join(" OR ");
       const { results } = await env.DB.prepare(
-        "SELECT airline, flight_no, n, n_expected, p25, p50, p75, pct_over_15, first_day, last_day, computed_at" +
+        "SELECT airline, flight_no, n, n_expected, p25, p50, p75, pct_over_15, pct_early_10, pct_over_30," +
+        " first_day, last_day, computed_at" +
         ` FROM flight_stats WHERE ${where}`).bind(...wanted.flatMap(m => [m[1], m[2]])).all();
       // Changes once a day; a short cache so a rebuilt table shows within 15 minutes.
       return json({ flights: results }, 200, { ...cors, "Cache-Control": "public, max-age=900" });
@@ -82,7 +83,8 @@ export default {
 // Worker's CPU budget. Window: arrivals scheduled 90 days back up to 6 hours ago (the last
 // hours may not have landed yet). A percentile is the nearest-rank value.
 const STATS_SQL = `
-INSERT INTO flight_stats
+INSERT INTO flight_stats (airline, flight_no, n, n_expected, p25, p50, p75, pct_over_15,
+                          first_day, last_day, computed_at, pct_early_10, pct_over_30)
 WITH base AS (
   SELECT airline, ltrim(flight_no, '0') AS fn, scheduled, status_en, estimated
   FROM flights
@@ -104,7 +106,9 @@ SELECT r.airline, r.fn, r.n, e.n_expected,
   CAST(round(MAX(CASE WHEN rn = CAST(0.50 * (r.n - 1) AS INT) + 1 THEN delay END)) AS INT),
   CAST(round(MAX(CASE WHEN rn = CAST(0.75 * (r.n - 1) AS INT) + 1 THEN delay END)) AS INT),
   CAST(round(100.0 * AVG(delay > 15)) AS INT),
-  MIN(substr(scheduled, 1, 10)), MAX(substr(scheduled, 1, 10)), ?
+  MIN(substr(scheduled, 1, 10)), MAX(substr(scheduled, 1, 10)), ?,
+  CAST(round(100.0 * AVG(delay < -10)) AS INT),
+  CAST(round(100.0 * AVG(delay > 30)) AS INT)
 FROM r JOIN expected e USING (airline, fn)
 GROUP BY r.airline, r.fn`;
 
