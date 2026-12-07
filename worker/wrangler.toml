@@ -1,0 +1,31 @@
+# Deploy: npx wrangler deploy   (from worker/)
+# Or from the Cloudflare dashboard: paste worker.js instead.
+name = "tlv-flight-position"
+main = "worker.js"
+compatibility_date = "2026-10-01"
+preview_urls = false
+
+[vars]
+# Pages allowed to call this Worker from a browser: the GitHub Pages site, plus the local
+# preview server. An origin has no path and no trailing /.
+# CORS only limits browsers; it is not access control.
+ALLOWED_ORIGINS = "https://davidi58.github.io,http://localhost:8765,http://127.0.0.1:8765"
+CACHE_SECONDS = "90"
+
+[triggers]
+# Availability probe of the position sources (see worker.js, "Measurement").
+crons = ["7,22,37,52 * * * *"]
+
+# Measurement table only (position_attempts); shares the collector's database.
+[[d1_databases]]
+binding = "DB"
+database_name = "tlv-flights"
+database_id = "7dcb965b-a48e-4e6b-b6df-665522476607"
+
+# Off on purpose: invocation logs can include visitors' IP addresses and user agents.
+[observability]
+enabled = false
+
+# Secrets (never in this file), set by the account owner:
+#   npx wrangler secret put OPENSKY_CLIENT_ID
+#   npx wrangler secret put OPENSKY_CLIENT_SECRET

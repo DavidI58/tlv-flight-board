@@ -1,0 +1,469 @@
+// Tracking page for one flight: flight.html#ly324-20261203
+//
+// It fetches only that flight from data.gov.il (with filters, not the whole board), shows
+// one of seven states (see STATES), and refreshes itself while the page is visible:
+// status every 5 minutes, position every 90 seconds.
+//
+// Test screens for every state, with made-up data relative to now:
+//   flight.html?demo=scheduled#ly324     (also: notyet, airborne, nopos, landed, cancelled, expired)
+"use strict";
+
+const { STATUS, COMPASS, nowIL, asMs, hhmm, dayLabel, fmtDur, titleCase, norm, group,
+        dayOf, parseFlightHash, primaryCode, callsignsFor, fetchPosition, positionAge } = TLV;
+
+const STATUS_MS = 5 * 60 * 1000;
+const POSITION_MS = 90 * 1000;
+// Position is looked up only from this many hours before the estimated landing. The
+// dataset has no take-off time at the origin, so this stands in for "after take-off":
+// the longest flights to TLV are about 13 hours.
+const TRACK_HOURS_BEFORE = 14;
+
+const STATES = {
+  invalid:   "הקישור לא תקין",
+  notyet:    "עדיין לא במאגר",
+  scheduled: "מתוכננת",
+  airborne:  "באוויר",
+  nopos:     "באוויר, בלי מיקום",
+  landed:    "נחתה",
+  cancelled: "בוטלה",
+  expired:   "פג תוקף",
+};
+
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+};
+const code = text => { const c = el("bdi", "code", text); c.dir = "ltr"; return c; };
+
+const link = parseFlightHash(location.hash);
+const demo = new URLSearchParams(location.search).get("demo");
+let flight = null;         // grouped flight (see TLV.group), or null
+let sourceTime = null;     // Date the dataset was last updated
+let lastStatusAt = 0;
+let lastPosition = null;   // last /position answer
+let stats = null;          // rows from /stats, or "error"
+let statsFor = "";         // the flight numbers stats was fetched for
+let timers = [];
+
+// ---------------------------------------------------------------- data
+
+// The flight in the link. Two small requests instead of the whole board:
+// 1. rows of this airline + number; 2. rows sharing its time and place = its codeshares.
+async function fetchFlight() {
+  const n = link.number;
+  const numbers = [...new Set([n, n.padStart(3, "0"), n.padStart(4, "0")])];
+  const rows = await TLV.datastore({
+    filters: JSON.stringify({ CHOPER: link.airline, CHFLTN: numbers }), limit: "100",
+  });
+  const mine = rows.filter(r => norm(r.CHOPER + String(r.CHFLTN).replace(/^0+/, "")) === link.key);
+  const pick = choose(mine);
+  if (!pick) return null;
+  const siblings = await TLV.datastore({
+    filters: JSON.stringify({ CHAORD: pick.CHAORD, CHSTOL: pick.CHSTOL, CHLOC1: pick.CHLOC1 }), limit: "50",
+  });
+  return group(siblings.length ? siblings : [pick]).find(g => g.codeKeys.includes(link.key)) || group([pick])[0];
+}
+
+// The row the link means: that day if the link has one, otherwise the nearest one that
+// has not landed yet (or the latest). Arrivals before departures: this page is for them.
+function choose(rows) {
+  let pool = link.day ? rows.filter(r => dayOf(r) === link.day) : rows;
+  if (!pool.length) return null;
+  const arrivals = pool.filter(r => r.CHAORD === "A");
+  if (arrivals.length) pool = arrivals;
+  const now = nowIL();
+  const upcoming = pool.filter(r => (r.CHPTOL || r.CHSTOL) >= addHours(now, -3))
+    .sort((a, b) => (a.CHPTOL || a.CHSTOL).localeCompare(b.CHPTOL || b.CHSTOL));
+  return upcoming[0] || pool.sort((a, b) => b.CHSTOL.localeCompare(a.CHSTOL))[0];
+}
+const addHours = (local, h) => new Date(asMs(local) + h * 3600e3).toISOString().slice(0, 19);
+const hoursUntil = local => (asMs(local) - asMs(nowIL())) / 3600e3;
+
+async function refreshStatus() {
+  try {
+    if (demo) {
+      ({ flight, sourceTime } = demoData(demo));
+    } else {
+      const [f, t] = await Promise.all([fetchFlight(), TLV.sourceModified().catch(() => null)]);
+      flight = f;
+      sourceTime = t;
+    }
+    lastStatusAt = Date.now();
+    render();
+    if (canTrack()) refreshPosition();
+    refreshStats();
+  } catch (e) {
+    // Keep what is on screen; say that it may be old.
+    if (flight) {
+      $("banner").hidden = false;
+      $("banner").className = "banner info";
+      $("banner").textContent = "לא הצלחתי לרענן את הנתונים. מוצג המידע האחרון שנטען.";
+    } else {
+      showState(`לא הצלחתי להגיע למאגר הטיסות (${e.message}). בדקו את החיבור לאינטרנט, והדף ינסה שוב בעוד כמה דקות.`);
+    }
+  }
+}
+
+function canTrack() {
+  if (!flight || flight.CHAORD !== "A") return false;
+  if (["LANDED", "CANCELED", "CANCELLED"].includes(flight.CHRMINE)) return false;
+  if (!demo && !TLV.POSITION_API) return false;
+  if (!callsignsFor(flight).length) return false;
+  const h = hoursUntil(flight.CHPTOL || flight.CHSTOL);
+  return h < TRACK_HOURS_BEFORE && h > -1;
+}
+
+async function refreshPosition() {
+  if (!canTrack()) return;
+  try {
+    lastPosition = demo ? demoPosition(demo) : await fetchPosition(callsignsFor(flight));
+  } catch (e) {
+    lastPosition = { error: e.code || "unreachable" };
+  }
+  render();
+}
+
+// History changes once a day: fetched once per set of flight numbers.
+async function refreshStats() {
+  if (!link) return;
+  const codes = flight ? flight.codes : [link.label];
+  if (codes.join() === statsFor) return;
+  statsFor = codes.join();
+  if (!demo && !TLV.STATS_API) return;
+  try {
+    stats = demo ? demoStats(demo) : await TLV.fetchStats(codes);
+  } catch {
+    stats = "error";
+  }
+  render();
+}
+
+// ---------------------------------------------------------------- state
+
+function stateOf() {
+  if (!link) return "invalid";
+  if (!flight) {
+    // The dataset holds about a day back and a few days ahead.
+    const today = nowIL().slice(0, 10);
+    if (!link.isoDay || link.isoDay >= today) return "notyet";
+    return "expired";
+  }
+  if (["CANCELED", "CANCELLED"].includes(flight.CHRMINE)) return "cancelled";
+  if (flight.CHRMINE === "LANDED") {
+    return hoursUntil(flight.CHPTOL || flight.CHSTOL) < -24 ? "expired" : "landed";
+  }
+  if (flight.CHAORD === "A" && lastPosition?.found && !lastPosition.aircraft.on_ground) return "airborne";
+  if (flight.CHAORD === "A" && (flight.CHRMINE === "LANDING" || hoursUntil(flight.CHPTOL || flight.CHSTOL) < 1)
+      && !(lastPosition?.found)) return "nopos";
+  return "scheduled";
+}
+
+// ---------------------------------------------------------------- render
+
+function render() {
+  const state = stateOf();
+  document.body.dataset.state = state;
+  renderHeader();
+  renderBanner(state);
+  renderCard(state);
+  renderPosition(state);
+  renderHistory(state);
+  $("state").hidden = true;
+  $("share").hidden = !link || !navigator.share && !navigator.clipboard;
+
+  if (state === "invalid") {
+    showState("הקישור לא מכיל מספר טיסה תקין. קישור תקין נראה כך: flight.html#ly324-20261203");
+  } else if (state === "notyet") {
+    showState(`רשות שדות התעופה עוד לא פרסמה את טיסה ${link.label}` +
+      (link.isoDay ? ` ל${dayLabel(link.isoDay)}` : "") +
+      ". הטיסה תופיע כאן כשתפורסם, בדרך כלל כמה ימים מראש. הדף בודק שוב כל 5 דקות.");
+  } else if (state === "expired" && !flight) {
+    showState(`טיסה ${link.label}` + (link.isoDay ? ` מ${dayLabel(link.isoDay)}` : "") +
+      " כבר לא נמצאת במאגר. המאגר שומר טיסות רק כיום אחורה.");
+  }
+}
+
+function renderHeader() {
+  if (!link) { $("title").textContent = "מעקב טיסה"; return; }
+  const title = $("title");
+  title.textContent = "";
+  if (!flight) {
+    title.append(code(link.label));
+    document.title = `מעקב טיסה ${link.label}`;
+    return;
+  }
+  const lead = primaryCode(flight, link.key);
+  const place = flight.CHLOC1TH || titleCase(flight.CHLOC1T || flight.CHLOC1D);
+  title.append(code(lead), ` ${flight.CHAORD === "A" ? "מ" : "ל"}${place}`);
+  document.title = `${lead} · ${flight.CHAORD === "A" ? "מ" : "ל"}${place}`;
+  const airline = titleCase(flight.airlines[flight.codes.indexOf(lead)]);
+  $("eyebrow").textContent = `${flight.CHAORD === "A" ? "נחיתה" : "המראה"} · ${dayLabel(flight.CHSTOL.slice(0, 10))}`;
+  const also = $("also");
+  also.textContent = "";
+  also.append(airline);
+  const others = flight.codes.filter(c => c !== lead);
+  if (others.length) also.append(" · גם ", code(others.join(", ")));
+}
+
+function renderBanner(state) {
+  const b = $("banner");
+  b.hidden = true;
+  if (state === "cancelled") {
+    b.hidden = false; b.className = "banner bad";
+    b.textContent = "הטיסה בוטלה. כדאי לבדוק מול חברת התעופה אם נקבעה טיסה חלופית.";
+  } else if (state === "expired" && flight) {
+    b.hidden = false; b.className = "banner info";
+    b.textContent = "הטיסה נחתה לפני יותר מיממה. זה הסיכום האחרון שנשמר.";
+  }
+}
+
+function renderCard(state) {
+  const card = $("card");
+  card.textContent = "";
+  card.hidden = !flight;
+  if (!flight) return;
+  const f = flight;
+  const arrival = f.CHAORD === "A";
+  const changed = f.CHPTOL && f.CHPTOL !== f.CHSTOL;
+  const cls = STATUS[f.CHRMINE] ?? "";
+  card.className = "card" + (changed ? " changed" : "") + (cls === "bad" ? " cancelled" : "");
+
+  const label = state === "landed" || state === "expired" ? (arrival ? "נחתה ב-" : "המריאה ב-")
+    : (arrival ? "נחיתה צפויה" : "המראה צפויה");
+  const when = el("div", "when");
+  const est = el("span", "est"); est.dir = "ltr"; est.textContent = hhmm(f.CHPTOL || f.CHSTOL);
+  when.append(el("span", "when-label", label), est);
+  if (changed) {
+    const s = el("span", "sched"); s.append("במקום ", code(hhmm(f.CHSTOL)));
+    when.append(s);
+  } else if (state !== "landed" && state !== "expired") {
+    when.append(el("span", "sched", "לפי התכנון"));
+  }
+
+  const facts = el("div", "facts");
+  facts.append(el("span", "pill " + cls, f.CHRMINH || f.CHRMINE));
+  if (Math.abs(f.delay) >= 10 && cls !== "bad") {
+    facts.append(el("span", "delta", f.delay > 0 ? `איחור של ${fmtDur(f.delay)}` : `מוקדם ב-${fmtDur(-f.delay)}`));
+  }
+  const term = el("span", null, "טרמינל ");
+  term.append(code(String(f.CHTERM)));
+  facts.append(term);
+
+  card.append(when, facts, freshness());
+}
+
+// "Updated X minutes ago": from the dataset's own update time, so it says how old the
+// information is, not when this page last asked.
+function freshness() {
+  const p = el("div", "fresh");
+  if (sourceTime) {
+    const mins = Math.max(0, Math.round((Date.now() - sourceTime) / 60000));
+    p.textContent = mins < 1 ? "רשות שדות התעופה עדכנה את הנתונים עכשיו" : `רשות שדות התעופה עדכנה את הנתונים לפני ${mins} דק׳`;
+  } else if (lastStatusAt) {
+    p.textContent = "נטען ב-" + new Date(lastStatusAt).toLocaleTimeString("he-IL", { timeZone: "Asia/Jerusalem", hour: "2-digit", minute: "2-digit" });
+  }
+  return p;
+}
+
+function renderPosition(state) {
+  const section = $("position");
+  const box = $("pos");
+  box.textContent = "";
+  const show = flight && flight.CHAORD === "A" && ["scheduled", "airborne", "nopos"].includes(state);
+  section.hidden = !show;
+  if (!show) return;
+
+  const note = text => box.append(el("div", "pos-note", text));
+  if (!callsignsFor(flight).length) {
+    box.append(el("div", "pos-main", "אין מיקום לטיסה הזו"));
+    note("חברת התעופה משדרת אות קריאה שלא תואם למספר הטיסה, ולכן אי אפשר לזהות את המטוס. השעה בכרטיס היא המידע הרשמי.");
+    return;
+  }
+  if (!demo && !TLV.POSITION_API) {
+    box.append(el("div", "pos-main", "מיקום המטוס לא זמין כרגע"));
+    note("שירות המיקום עוד לא מחובר. השעה בכרטיס היא המידע הרשמי.");
+    return;
+  }
+  if (!canTrack()) {
+    box.append(el("div", "pos-main", "המטוס עוד לא באוויר"));
+    note(`המיקום יופיע כאן כשהטיסה תתקרב, מכ-${TRACK_HOURS_BEFORE} שעות לפני הנחיתה.`);
+    return;
+  }
+  const p = lastPosition;
+  if (!p) { note("מחפש את המטוס…"); return; }
+  if (p.error) {
+    box.append(el("div", "pos-main", "המיקום לא זמין כרגע"));
+    note(p.error === "opensky_quota_exhausted"
+      ? "המכסה היומית של שירות המיקום נגמרה, והיא תתחדש מחר. השעה בכרטיס לא מושפעת מזה."
+      : "לא הצלחתי להגיע לשירות המיקום. הדף ינסה שוב בעוד דקה וחצי.");
+    return;
+  }
+  if (!p.found) {
+    box.append(el("div", "pos-main", state === "nopos" ? "המטוס לא נראה כרגע" : "המטוס עוד לא באוויר"));
+    note("המטוס לא משדר מיקום שאפשר לקלוט. זה קורה לפני ההמראה, ומעל אזורים בלי כיסוי, כמו חלקים מהים התיכון.");
+    return;
+  }
+  const a = p.aircraft;
+  const main = el("div", "pos-main");
+  if (a.on_ground) {
+    main.textContent = a.distance_to_tlv_km < 5 ? "על הקרקע בנתב״ג" : `על הקרקע, ${a.distance_to_tlv_km.toLocaleString("he-IL")} ק״מ מנתב״ג`;
+  } else {
+    const side = a.bearing_from_tlv_deg != null ? COMPASS[Math.round(a.bearing_from_tlv_deg / 45) % 8] : "";
+    main.textContent = `${a.distance_to_tlv_km.toLocaleString("he-IL")} ק״מ מנתב״ג, מ${side}`;
+  }
+  const facts = el("div", "pos-facts");
+  const bits = [];
+  if (!a.on_ground && a.altitude_ft != null) bits.push(`גובה ${a.altitude_ft.toLocaleString("he-IL")} רגל`);
+  if (!a.on_ground && a.speed_kmh != null) bits.push(`${a.speed_kmh.toLocaleString("he-IL")} קמ״ש`);
+  if (!a.on_ground && a.vertical_rate_mps != null && a.vertical_rate_mps < -2) bits.push("בירידה");
+  const age = positionAge(p);
+  if (age != null) bits.push(age < 60 ? `המיקום מלפני ${age} שנ׳` : `המיקום מלפני ${Math.round(age / 60)} דק׳`);
+  facts.textContent = bits.join(" · ");
+  box.append(main, facts, el("div", "pos-src", `${a.callsign} · ${sourceName(p.source)}`));
+}
+
+// ---------------------------------------------------------------- history
+
+const MIN_HISTORY = 8;   // below this, a range says more about chance than about the flight
+
+// Context, not a forecast (D-3): a range of past delays, never one number for this flight.
+function renderHistory(state) {
+  const section = $("history");
+  const box = $("hist");
+  box.textContent = "";
+  const show = link && ["notyet", "scheduled", "airborne", "nopos"].includes(state) &&
+               (!flight || flight.CHAORD === "A") && (demo || TLV.STATS_API);
+  section.hidden = !show;
+  if (!show) return;
+  const note = text => box.append(el("div", "hist-note", text));
+  if (stats === null) { note("טוען…"); return; }
+  if (stats === "error") { note("ההיסטוריה לא זמינה כרגע."); return; }
+
+  // The number the link asked for, if it has history; otherwise the code with the most.
+  const lead = flight ? primaryCode(flight, link.key) : link.label;
+  const keyOf = r => norm(r.airline + r.flight_no);
+  const row = stats.find(r => keyOf(r) === norm(lead.replace(/\s0*/, ""))) ||
+              [...stats].sort((a, b) => b.n - a.n)[0];
+  if (!row || row.n < MIN_HISTORY) {
+    note(row
+      ? `עוד אין מספיק היסטוריה לטיסה הזו: ${row.n} נחיתות נרשמו, וצריך לפחות ${MIN_HISTORY} כדי לומר משהו.`
+      : "עוד אין היסטוריה לטיסה הזו.");
+    return;
+  }
+  const label = `${row.airline} ${row.flight_no}`;
+  const since = row.first_day.split("-").reverse().slice(0, 2).map(Number).join(".");
+  const main = el("div", "hist-main");
+  main.append(`ב-${row.n} הנחיתות של `, code(label), ` מאז ${since}: בדרך כלל `);
+  main.append(el("b", null, delayRange(row.p25, row.p75)), ".");
+  box.append(main);
+  box.append(el("div", null, `ב-${row.pct_over_15}% מהן האיחור היה יותר מ-15 דק׳. החציון: ${delayWord(row.p50)}.`));
+  if (row.n_expected && row.n / row.n_expected < 0.8) {
+    note(`לחלק מהטיסות לא נרשמה שעת נחיתה (${row.n} מתוך ${row.n_expected}), ולכן המדגם חלקי.`);
+  }
+  note("לפי שעות הנחיתה שפרסמה רשות שדות התעופה. זה מה שקרה בטיסות קודמות, לא תחזית לטיסה הזו: השעה בכרטיס היא העדכנית.");
+}
+
+// p25..p75 in words: "between 5 and 20 minutes late", "between 10 and 3 minutes early",
+// "between 5 minutes early and 10 minutes late".
+function delayRange(lo, hi) {
+  if (Math.abs(lo) <= 2 && Math.abs(hi) <= 2) return "בזמן";
+  if (lo >= 0) return `בין ${lo} ל-${hi} דק׳ איחור`;
+  if (hi <= 0) return `בין ${-hi} ל-${-lo} דק׳ לפני הזמן`;
+  return `בין ${-lo} דק׳ לפני הזמן ל-${hi} דק׳ איחור`;
+}
+const delayWord = m => m === 0 ? "בזמן" : m > 0 ? `${m} דק׳ איחור` : `${-m} דק׳ לפני הזמן`;
+
+const sourceName = s => s === "adsb.lol" ? "adsb.lol (ODbL)" : s === "adsb.fi" ? "adsb.fi" : "OpenSky Network";
+
+function showState(text) {
+  $("state").hidden = false;
+  $("state").textContent = text;
+}
+
+// ---------------------------------------------------------------- share
+
+async function share() {
+  const btn = $("share");
+  const url = location.href.split("?")[0];
+  const done = text => { btn.textContent = text; setTimeout(() => { btn.textContent = "שתף מעקב"; }, 2500); };
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: document.title, url });
+      return;
+    } catch (e) {
+      if (e.name === "AbortError") return;
+    }
+  }
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(url).then(() => done("הקישור הועתק"), () => done("העתקה נכשלה"));
+  }
+}
+
+// ---------------------------------------------------------------- refresh loop
+
+// Nothing runs while the page is hidden (a tab in the background, a locked phone).
+// On return, whatever is due runs at once.
+function start() {
+  stop();
+  if (Date.now() - lastStatusAt >= STATUS_MS) refreshStatus();
+  else if (canTrack()) refreshPosition();
+  timers.push(setInterval(refreshStatus, STATUS_MS));
+  timers.push(setInterval(refreshPosition, POSITION_MS));
+  timers.push(setInterval(() => { if (flight) renderCard(stateOf()); }, 60 * 1000)); // "X minutes ago"
+}
+function stop() {
+  timers.forEach(clearInterval);
+  timers = [];
+}
+document.addEventListener("visibilitychange", () => (document.hidden ? stop() : start()));
+window.addEventListener("hashchange", () => location.reload());
+$("share").addEventListener("click", share);
+$("board").href = "index.html" + (link ? "#" + location.hash.slice(1) : "");
+
+if (!link) render();
+else start();
+
+// ---------------------------------------------------------------- demo data
+
+function demoData(kind) {
+  const now = nowIL();
+  const at = h => addHours(now, h).slice(0, 16) + ":00";
+  const base = {
+    CHOPER: link?.airline || "LY", CHFLTN: link?.number || "324", CHOPERD: "EL AL ISRAEL AIRLINES",
+    CHAORD: "A", CHLOC1: "CDG", CHLOC1D: "PARIS", CHLOC1T: "PARIS", CHLOC1TH: "פריז",
+    CHLOC1CH: "צרפת", CHLOCCT: "FRANCE", CHTERM: 3, CHCINT: "", CHCKZN: "",
+  };
+  const v = {
+    scheduled: { CHSTOL: at(20), CHPTOL: at(20.5), CHRMINE: "DELAYED", CHRMINH: "עיכוב" },
+    airborne:  { CHSTOL: at(1.5), CHPTOL: at(1.6), CHRMINE: "ON TIME", CHRMINH: "בזמן" },
+    nopos:     { CHSTOL: at(0.5), CHPTOL: at(0.5), CHRMINE: "LANDING", CHRMINH: "בנחיתה", CHOPER: "FR", CHOPERD: "RYANAIR" },
+    landed:    { CHSTOL: at(-2), CHPTOL: at(-1.8), CHRMINE: "LANDED", CHRMINH: "נחתה" },
+    cancelled: { CHSTOL: at(3), CHPTOL: at(3), CHRMINE: "CANCELED", CHRMINH: "מבוטלת" },
+    expired:   { CHSTOL: at(-30), CHPTOL: at(-29.5), CHRMINE: "LANDED", CHRMINH: "נחתה" },
+  }[kind];
+  if (!v) return { flight: null, sourceTime: new Date(Date.now() - 6 * 60000) };   // "notyet"
+  const row = { ...base, ...v };
+  const codeshare = { ...row, CHOPER: "AF", CHFLTN: "7070", CHOPERD: "AIR FRANCE" };
+  const key = norm(row.CHOPER + row.CHFLTN);
+  if (link && key !== link.key) link.key = key;                 // demo: lead with the demo's own number
+  const rows = kind === "nopos" ? [row] : [row, codeshare];     // nopos: no codeshare that has a callsign
+  return { flight: group(rows)[0], sourceTime: new Date(Date.now() - 6 * 60000) };
+}
+
+function demoStats(kind) {
+  if (kind === "nopos") return [{ airline: "FR", flight_no: "1234", n: 5, n_expected: 6 }];
+  return [{ airline: "LY", flight_no: "324", n: 17, n_expected: 21, p25: -6, p50: 8, p75: 24, pct_over_15: 35,
+            first_day: "2026-11-11", last_day: "2026-12-02" }];
+}
+
+function demoPosition(kind) {
+  if (kind !== "airborne") return { found: false };
+  return {
+    found: true, data_time: Math.floor(Date.now() / 1000) - 20,
+    aircraft: { callsign: "ELY324", on_ground: false, altitude_ft: 31000, speed_kmh: 830, vertical_rate_mps: 0,
+                distance_to_tlv_km: 640, bearing_from_tlv_deg: 300, seconds_since_position: 4, icao24: "738abc" },
+  };
+}

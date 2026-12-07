@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>מתי היא נוחתת</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&family=IBM+Plex+Mono:wght@500;600&display=swap">
+<style>
+/* Layout: one narrow column — search on top, a list of flight rows where the estimated time is the largest element */
+:root {
+  --bg: #FAF8F5;
+  --surface: #FFFFFF;
+  --ink: #2B2B2B;
+  --muted: #7A7D82;
+  --line: #E7E1D8;
+  --slate: #2F4858;
+  --accent: #7B2D3B;
+  --sand: #EFE6D4;
+  --ok: #4F7356;
+  --ok-bg: #E7EFE8;
+  --warn: #8A5A1C;
+  --warn-bg: #F6EBD9;
+  --bad: #9E3B3B;
+  --bad-bg: #F5E3E1;
+  --font-ui: "Heebo", "Segoe UI", Arial, sans-serif;
+  --font-code: "IBM Plex Mono", Consolas, "Courier New", monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1B1F22; --surface: #23292D; --ink: #ECE8E2; --muted: #9A9EA3; --line: #343C41;
+    --slate: #A9C1CF; --accent: #D9909B; --sand: #2E3438;
+    --ok: #9CC3A3; --ok-bg: #26332A; --warn: #E0B77A; --warn-bg: #3A3022; --bad: #E39A93; --bad-bg: #3B2626;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font-family: var(--font-ui); font-size: 15px; line-height: 1.5;
+}
+.wrap {
+  max-width: 760px; margin: 0 auto;
+  padding-block: 32px 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 20px;
+}
+header { display: flex; flex-direction: column; gap: 4px; }
+.eyebrow { font-family: var(--font-code); font-size: 12px; letter-spacing: .08em; color: var(--muted); direction: ltr; text-align: right; }
+h1 { margin: 0; font-size: 30px; font-weight: 800; color: var(--slate); text-wrap: balance; }
+.sub { margin: 0; color: var(--muted); max-width: 62ch; }
+
+.search { display: flex; flex-direction: column; gap: 12px; }
+.field { position: relative; }
+.field input {
+  width: 100%; font: inherit; font-size: 18px; color: var(--ink);
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+  padding: 14px 16px;
+}
+.field input:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; padding: 3px; background: var(--surface); }
+.seg button {
+  font: inherit; font-size: 14px; border: 0; background: transparent; color: var(--muted);
+  padding: 6px 14px; border-radius: 999px; cursor: pointer;
+}
+.seg button[aria-pressed="true"] { background: var(--slate); color: var(--bg); font-weight: 500; }
+.seg button:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.meta { display: flex; gap: 10px; align-items: center; color: var(--muted); font-size: 13px; }
+.btn {
+  font: inherit; font-size: 13px; color: var(--accent); background: transparent;
+  border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; cursor: pointer;
+}
+.btn:hover { border-color: var(--accent); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  font: inherit; font-size: 13px; border: 1px dashed var(--line); background: transparent; color: var(--slate);
+  padding: 3px 10px; border-radius: 999px; cursor: pointer;
+}
+.chip:hover { border-color: var(--slate); }
+
+.summary { font-size: 14px; color: var(--muted); }
+.summary b { color: var(--ink); font-weight: 600; }
+
+.list { display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.day { font-size: 13px; font-weight: 700; color: var(--slate); padding: 16px 0 6px; border-bottom: 1px solid var(--line); }
+.row {
+  display: grid; grid-template-columns: 92px 1fr auto; gap: 4px 16px; align-items: center;
+  padding: 14px 0; border-bottom: 1px solid var(--line);
+}
+.time { display: flex; flex-direction: column; align-items: flex-start; }
+.est { font-family: var(--font-code); font-size: 26px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.row.changed .est { color: var(--accent); }
+.sched { font-family: var(--font-code); font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.row.changed .sched { text-decoration: line-through; }
+.place { min-width: 0; display: flex; flex-direction: column; }
+.city { font-size: 18px; font-weight: 700; }
+.city .iata { font-family: var(--font-code); font-size: 13px; font-weight: 500; color: var(--muted); margin-right: 8px; }
+.flight { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.flight code { font-family: var(--font-code); color: var(--ink); font-size: 13px; }
+.flight .also { color: var(--muted); }
+.side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; text-align: left; }
+.pill { font-size: 13px; font-weight: 500; padding: 2px 10px; border-radius: 999px; white-space: nowrap; background: var(--sand); color: var(--slate); }
+.pill.ok { background: var(--ok-bg); color: var(--ok); }
+.pill.warn { background: var(--warn-bg); color: var(--warn); }
+.pill.bad { background: var(--bad-bg); color: var(--bad); }
+.term { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.share {
+  font: inherit; font-size: 12px; color: var(--accent); background: transparent; border: 0;
+  padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap;
+}
+.share:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pos {
+  grid-column: 1 / -1; display: flex; flex-direction: column; gap: 2px;
+  background: var(--sand); border-radius: 8px; padding: 10px 14px; font-size: 14px; color: var(--ink);
+}
+.pos-main { font-weight: 700; color: var(--slate); }
+.pos-facts { color: var(--ink); font-variant-numeric: tabular-nums; }
+.pos-src { font-size: 12px; color: var(--muted); }
+.pos-src a { color: var(--slate); }
+.delta { font-size: 12px; font-weight: 500; color: var(--accent); white-space: nowrap; }
+.row.cancelled .est, .row.cancelled .city { color: var(--muted); text-decoration: line-through; }
+
+.state { padding: 28px 0; color: var(--muted); }
+.state.error { color: var(--bad); }
+.more { align-self: center; }
+footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 14px; }
+footer a { color: var(--slate); }
+
+@media (max-width: 480px) {
+  h1 { font-size: 25px; }
+  .row { grid-template-columns: 78px 1fr; }
+  .side { grid-column: 2; flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; }
+  .est { font-size: 22px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .row { animation: in .18s ease-out both; }
+  @keyframes in { from { opacity: .4; } to { opacity: 1; } }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">TLV · LLBG · BEN GURION</div>
+    <h1>מתי היא נוחתת?</h1>
+    <p class="sub">הקלידו עיר, מדינה, קוד שדה או מספר טיסה. הנתונים מגיעים בזמן אמת ממאגר הטיסות הפתוח של רשות שדות התעופה.</p>
+  </header>
+
+  <form class="search" id="search-form" role="search">
+    <div class="field">
+      <label for="q" class="sr" hidden>חיפוש טיסה</label>
+      <input id="q" type="search" list="places" autocomplete="off" placeholder="למשל: פריס, LY 324, ATH" aria-label="חיפוש לפי יעד או מספר טיסה">
+      <datalist id="places"></datalist>
+    </div>
+    <div class="controls">
+      <div class="seg" role="group" aria-label="סוג טיסה">
+        <button type="button" id="dir-A" data-dir="A" aria-pressed="true">נחיתות</button>
+        <button type="button" id="dir-D" data-dir="D" aria-pressed="false">המראות</button>
+      </div>
+      <div class="meta">
+        <span id="updated">טוען נתונים…</span>
+        <button type="button" class="btn" id="refresh">רענון</button>
+      </div>
+    </div>
+    <div class="chips" id="suggest" aria-label="חיפושים לדוגמה"></div>
+  </form>
+
+  <div class="summary" id="summary" aria-live="polite"></div>
+  <div class="list" id="list"></div>
+  <button type="button" class="btn more" id="more" hidden>הצג עוד</button>
+
+  <footer>
+    מקור: <a href="https://data.gov.il/dataset/flydata" target="_blank" rel="noopener">מאגר טיסות, data.gov.il</a> (רשות שדות התעופה), מתעדכן כל כ-15 דקות.
+    השעות בשעון ישראל. טיסות codeshare מאוחדות לשורה אחת לפי זמן, יעד וטרמינל זהים.
+    זה ממשק לדוגמה; לפני נסיעה כדאי לוודא מול חברת התעופה.
+  </footer>
+</div>
+
+<script src="shared.js"></script>
+<script>
+const { POSITION_API, API, RESOURCE, STATUS, COMPASS, nowIL, asMs, hhmm, addDays, dayLabel, fmtDur, titleCase,
+        norm, flightCode, group, dayOf, parseFlightHash, callsignsFor, fetchPosition, positionAge } = TLV;
+const POSITION_REFRESH_MS = 90 * 1000;
+const PAGE = 40;
+const AUTO_REFRESH_MS = 5 * 60 * 1000;
+
+const els = {
+  q: document.getElementById("q"),
+  list: document.getElementById("list"),
+  summary: document.getElementById("summary"),
+  updated: document.getElementById("updated"),
+  refresh: document.getElementById("refresh"),
+  more: document.getElementById("more"),
+  places: document.getElementById("places"),
+  suggest: document.getElementById("suggest"),
+  dirBtns: [...document.querySelectorAll(".seg button")],
+};
+
+let flights = [];      // grouped rows
+let pinned = null;     // {key, day} when the page was opened from a shared link, e.g. #ly324-20261112
+let dir = "A";
+let shown = PAGE;
+let loadedAt = null;
+
+// --- load ---
+async function load() {
+  els.updated.textContent = "טוען נתונים…";
+  els.refresh.disabled = true;
+  try {
+    const url = `${API}/datastore_search?resource_id=${RESOURCE}&limit=5000`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const body = await res.json();
+    if (!body.success) throw new Error("API error");
+    flights = group(body.result.records);
+    loadedAt = new Date();
+    applyHash();
+    fillPlaces();
+    stamp();
+    render();
+    fetchFreshness();
+  } catch (e) {
+    els.updated.textContent = "הטעינה נכשלה";
+    if (!flights.length) {
+      els.list.innerHTML = "";
+      const div = document.createElement("div");
+      div.className = "state error";
+      div.textContent = "לא הצלחתי להגיע למאגר הטיסות (" + e.message + "). בדקו חיבור לאינטרנט ונסו לרענן. אם הקובץ פתוח בתוך סביבה שחוסמת קריאות לאתרים חיצוניים, פתחו אותו ישירות בדפדפן.";
+      els.list.append(div);
+    }
+  } finally {
+    els.refresh.disabled = false;
+  }
+}
+
+// last_modified of the resource is UTC without a "Z"
+async function fetchFreshness() {
+  try {
+    const res = await fetch(`${API}/resource_show?id=${RESOURCE}`);
+    const body = await res.json();
+    const lm = body?.result?.last_modified;
+    if (lm) {
+      const t = new Date(lm.replace(/\.\d+$/, "") + "Z");
+      const mins = Math.max(0, Math.round((Date.now() - t) / 60000));
+      els.updated.textContent = `המאגר עודכן לפני ${mins} דק׳`;
+      els.updated.title = "עדכון אחרון במאגר: " + t.toLocaleTimeString("he-IL", { timeZone: "Asia/Jerusalem", hour: "2-digit", minute: "2-digit" });
+    }
+  } catch { /* keep the local timestamp */ }
+}
+function stamp() {
+  els.updated.textContent = "נטען ב-" + loadedAt.toLocaleTimeString("he-IL", { timeZone: "Asia/Jerusalem", hour: "2-digit", minute: "2-digit" });
+}
+
+function fillPlaces() {
+  const seen = new Map();
+  for (const f of flights) if (f.CHLOC1TH && !seen.has(f.CHLOC1TH)) seen.set(f.CHLOC1TH, f.CHLOC1);
+  els.places.innerHTML = "";
+  [...seen.keys()].sort((a, b) => a.localeCompare(b, "he")).forEach(name => {
+    const o = document.createElement("option"); o.value = name; els.places.append(o);
+  });
+  // a few example searches taken from the data that is actually there
+  const upcoming = flights.filter(f => f.CHAORD === dir && (f.CHPTOL || f.CHSTOL) >= nowIL());
+  const examples = [];
+  for (const f of upcoming) {
+    if (examples.length >= 2) break;
+    if (!examples.includes(f.CHLOC1TH)) examples.push(f.CHLOC1TH);
+  }
+  if (upcoming[2]) examples.push(upcoming[2].codes[0]);
+  els.suggest.innerHTML = "";
+  examples.filter(Boolean).forEach(x => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "chip"; b.textContent = x;
+    b.addEventListener("click", () => { els.q.value = x; shown = PAGE; render(); });
+    els.suggest.append(b);
+  });
+}
+
+// ---- shared links: #<airline><number>[-YYYYMMDD], e.g. #ly324-20261112 ----
+// the number the person searched for (LY 324) leads, not whichever codeshare came first (AF 7070)
+const primaryCode = f => TLV.primaryCode(f, pinned?.key || norm(els.q.value));
+function applyHash() {
+  const h = parseFlightHash(location.hash);
+  if (!h) {
+    if (pinned) els.q.value = ""; // leaving a shared link: drop its flight number from the box
+    pinned = null;
+    return;
+  }
+  const hits = flights.filter(f => f.codeKeys.includes(h.key) && (!h.day || dayOf(f) === h.day));
+  pinned = { key: h.key, day: h.day, label: h.label, found: hits.length > 0 };
+  if (hits.length) {
+    const d = hits.find(f => f.CHAORD === "A") ? "A" : "D";
+    setDir(d);
+  }
+  els.q.value = pinned.label;
+}
+function clearPin() {
+  if (!pinned) return;
+  pinned = null;
+  history.replaceState(null, "", location.pathname + location.search);
+}
+function setDir(d) {
+  dir = d;
+  els.dirBtns.forEach(x => x.setAttribute("aria-pressed", String(x.dataset.dir === d)));
+}
+
+function matches(query) {
+  if (pinned) {
+    return flights.filter(f => f.CHAORD === dir && f.codeKeys.includes(pinned.key) && (!pinned.day || dayOf(f) === pinned.day));
+  }
+  const q = norm(query);
+  const cutoff = (() => { // without a query: from two hours ago onward
+    const d = new Date(asMs(nowIL()) - 2 * 3600e3).toISOString().slice(0, 19);
+    return d;
+  })();
+  const pool = flights.filter(f => f.CHAORD === dir);
+  if (!q) return pool.filter(f => (f.CHPTOL || f.CHSTOL) >= cutoff);
+  // most specific tier that has results wins
+  const tiers = [
+    f => f.codeKeys.includes(q) || f.CHLOC1.toLowerCase() === q,
+    f => f.codeKeys.some(k => k.startsWith(q)) || f.places.some(p => p.startsWith(q)),
+    f => f.places.some(p => p.includes(q)),
+    f => f.secondary.some(s => s.includes(q)),
+  ];
+  for (const t of tiers) {
+    const hit = pool.filter(t);
+    if (hit.length) {
+      // current and upcoming flights first, older ones after them
+      const recent = hit.filter(f => (f.CHPTOL || f.CHSTOL) >= cutoff);
+      return recent.concat(hit.filter(f => (f.CHPTOL || f.CHSTOL) < cutoff));
+    }
+  }
+  return [];
+}
+
+function render() {
+  const query = els.q.value.trim();
+  const res = matches(query);
+  const word = dir === "A" ? "נחיתות" : "המראות";
+  els.summary.innerHTML = "";
+  const s = document.createElement("span");
+  if (pinned) {
+    s.textContent = pinned.found
+      ? `קישור לטיסה ${pinned.label}` + (pinned.day ? ` · ${dayLabel(pinned.day.replace(/(\d{4})(\d\d)(\d\d)/, "$1-$2-$3"))}` : "") + " · "
+      : `הטיסה ${pinned.label} מהקישור לא נמצאה במאגר. ייתכן שהיא כבר יצאה מטווח הנתונים או שהמספר שגוי. `;
+    const all = document.createElement("button");
+    all.type = "button"; all.className = "btn"; all.textContent = "לכל הטיסות";
+    all.addEventListener("click", () => { clearPin(); els.q.value = ""; render(); });
+    s.append(all);
+  } else if (query) {
+    s.append(`נמצאו `); const b = document.createElement("b"); b.textContent = res.length; s.append(b, ` ${word} עבור „${query}”`);
+  } else {
+    s.textContent = `${word} משעתיים אחורה והלאה`;
+  }
+  els.summary.append(s);
+
+  els.list.innerHTML = "";
+  if (!res.length) {
+    const div = document.createElement("div");
+    div.className = "state";
+    div.textContent = query
+      ? `אין ${word} שמתאימות ל„${query}” בטווח של המאגר (בערך יום אחורה ושלושה ימים קדימה). נסו לחפש בשם העיר באנגלית, בקוד שדה או לעבור ל${dir === "A" ? "המראות" : "נחיתות"}.`
+      : `אין ${word} להצגה כרגע.`;
+    els.list.append(div);
+    els.more.hidden = true;
+    return;
+  }
+
+  let lastDay = null, prev = null;
+  for (const f of res.slice(0, shown)) {
+    const t = f.CHPTOL || f.CHSTOL;
+    const day = t.slice(0, 10);
+    const jumpedBack = prev && t < prev; // start of the "earlier" block
+    if (day !== lastDay || jumpedBack) {
+      const h = document.createElement("div"); h.className = "day";
+      h.textContent = jumpedBack ? "מוקדם יותר · " + dayLabel(day) : dayLabel(day);
+      els.list.append(h); lastDay = day;
+    }
+    els.list.append(row(f));
+    prev = t;
+  }
+  els.more.hidden = res.length <= shown;
+  els.more.textContent = `הצג עוד (${res.length - shown})`;
+}
+
+function row(f) {
+  const r = document.createElement("div");
+  const cls = STATUS[f.CHRMINE] ?? "";
+  const changed = f.CHPTOL && f.CHPTOL !== f.CHSTOL;
+  r.className = "row" + (changed ? " changed" : "") + (cls === "bad" ? " cancelled" : "");
+
+  const time = document.createElement("div"); time.className = "time";
+  const est = document.createElement("span"); est.className = "est"; est.textContent = hhmm(f.CHPTOL || f.CHSTOL);
+  est.title = dir === "A" ? "זמן נחיתה משוער" : "זמן המראה משוער";
+  const sched = document.createElement("span"); sched.className = "sched";
+  sched.textContent = changed ? hhmm(f.CHSTOL) : "לפי התכנון";
+  sched.title = "זמן מתוכנן";
+  time.append(est, sched);
+
+  const place = document.createElement("div"); place.className = "place";
+  const city = document.createElement("div"); city.className = "city";
+  city.textContent = (dir === "A" ? "מ" : "ל") + (f.CHLOC1TH || f.CHLOC1T || f.CHLOC1D);
+  const iata = document.createElement("span"); iata.className = "iata"; iata.textContent = f.CHLOC1; iata.dir = "ltr";
+  city.append(iata);
+  const fl = document.createElement("div"); fl.className = "flight";
+  const lead = primaryCode(f);
+  const main = document.createElement("code"); main.dir = "ltr"; main.textContent = lead;
+  const airline = document.createElement("bdi"); airline.textContent = titleCase(f.airlines[f.codes.indexOf(lead)]);
+  fl.append(main, " · ", airline);
+  const others = f.codes.filter(c => c !== lead);
+  if (others.length) {
+    const also = document.createElement("span"); also.className = "also";
+    const list = document.createElement("bdi"); list.dir = "ltr"; list.textContent = others.join(", ");
+    also.append(" · גם ", list);
+    fl.append(also);
+  }
+  place.append(city, fl);
+
+  const side = document.createElement("div"); side.className = "side";
+  const pill = document.createElement("span"); pill.className = "pill " + cls; pill.textContent = f.CHRMINH || f.CHRMINE;
+  side.append(pill);
+  if (Math.abs(f.delay) >= 10 && cls !== "bad") {
+    const d = document.createElement("span"); d.className = "delta";
+    d.textContent = f.delay > 0 ? `איחור של ${fmtDur(f.delay)}` : `מוקדם ב-${fmtDur(-f.delay)}`;
+    side.append(d);
+  }
+  const t = document.createElement("span"); t.className = "term";
+  t.textContent = `טרמינל ${f.CHTERM}` + (dir === "D" && f.CHCINT ? ` · דלפקים ${f.CHCINT}` : "");
+  const share = document.createElement("button");
+  share.type = "button"; share.className = "share"; share.textContent = shareLabel(f);
+  share.setAttribute("aria-label", `${shareLabel(f)} לטיסה ${primaryCode(f)}`);
+  share.addEventListener("click", () => shareFlight(f, share));
+  side.append(t, share);
+
+  r.append(time, place, side);
+  if (canTrack(f)) {
+    const btn = document.createElement("button");
+    btn.type = "button"; btn.className = "share track"; btn.textContent = "איפה המטוס?";
+    const panel = document.createElement("div"); panel.className = "pos"; panel.hidden = true;
+    btn.addEventListener("click", () => toggleTracking(f, panel, btn));
+    side.append(btn);
+    r.append(panel);
+    // a shared link to one flight opens with its position showing
+    // (after this render attaches the row; a detached panel stops its own polling)
+    if (pinned && pinned.found && matches("").length === 1) setTimeout(() => toggleTracking(f, panel, btn), 0);
+  }
+  return r;
+}
+
+// ---- live position (community ADS-B feeds through the Worker) ----
+function canTrack(f) {
+  if (!POSITION_API || f.CHAORD !== "A") return false;
+  if (["LANDED", "CANCELED", "CANCELLED"].includes(f.CHRMINE)) return false;
+  const hoursAway = (asMs(f.CHPTOL || f.CHSTOL) - asMs(nowIL())) / 3600e3;
+  return hoursAway > -1 && hoursAway < 18 && callsignsFor(f).length > 0;
+}
+
+const tracking = new Map(); // panel -> timer
+function toggleTracking(f, panel, btn) {
+  if (tracking.has(panel)) {
+    clearInterval(tracking.get(panel)); tracking.delete(panel);
+    panel.hidden = true; btn.textContent = "איפה המטוס?";
+    return;
+  }
+  panel.hidden = false; btn.textContent = "הסתר מיקום";
+  panel.textContent = "מחפש את המטוס…";
+  const run = () => { if (panel.isConnected) showPosition(f, panel); else { clearInterval(tracking.get(panel)); tracking.delete(panel); } };
+  run();
+  tracking.set(panel, setInterval(run, POSITION_REFRESH_MS));
+}
+
+async function showPosition(f, panel) {
+  const cs = callsignsFor(f);
+  let body;
+  try {
+    body = await fetchPosition(cs);
+  } catch (e) {
+    panel.textContent = e.code === "opensky_quota_exhausted"
+      ? "המכסה היומית של שירות המיקום נגמרה. המיקום יחזור כשהיא תתחדש."
+      : e.code ? "שירות המיקום לא זמין כרגע. הזמנים בלוח לא מושפעים מזה."
+      : "לא הצלחתי להגיע לשירות המיקום. הזמנים בלוח לא מושפעים מזה.";
+    return;
+  }
+  panel.innerHTML = "";
+  const a = body.aircraft;
+  if (!body.found) {
+    panel.textContent = `שירות המיקום לא רואה כרגע מטוס עם אות הקריאה ${cs.join(" או ")}. זה קורה לפני ההמראה, מעל אזורים בלי כיסוי, או כשהחברה משדרת אות קריאה אחר ממספר הטיסה.`;
+    return;
+  }
+  const main = document.createElement("div"); main.className = "pos-main";
+  if (a.on_ground) {
+    main.textContent = a.distance_to_tlv_km < 5 ? "על הקרקע בנתב״ג" : `על הקרקע, ${a.distance_to_tlv_km.toLocaleString("he-IL")} ק״מ מנתב״ג`;
+  } else {
+    const dir = a.bearing_from_tlv_deg != null ? COMPASS[Math.round(a.bearing_from_tlv_deg / 45) % 8] : "";
+    main.textContent = `${a.distance_to_tlv_km.toLocaleString("he-IL")} ק״מ מנתב״ג, מ${dir}`;
+  }
+  const facts = document.createElement("div"); facts.className = "pos-facts";
+  const bits = [];
+  if (!a.on_ground && a.altitude_ft != null) bits.push(`גובה ${a.altitude_ft.toLocaleString("he-IL")} רגל`);
+  if (!a.on_ground && a.speed_kmh != null) bits.push(`${a.speed_kmh.toLocaleString("he-IL")} קמ״ש`);
+  if (!a.on_ground && a.vertical_rate_mps != null && a.vertical_rate_mps < -2) bits.push("בירידה");
+  const age = positionAge(body);
+  if (age != null) bits.push(age < 60 ? `נקלט לפני ${age} שנ׳` : `נקלט לפני ${Math.round(age / 60)} דק׳`);
+  facts.textContent = bits.join(" · ");
+  const src = document.createElement("div"); src.className = "pos-src";
+  const link = document.createElement("a");
+  link.href = `https://globe.adsbexchange.com/?icao=${encodeURIComponent(a.icao24)}`;
+  link.target = "_blank"; link.rel = "noopener"; link.textContent = "במפה";
+  src.append(`${a.callsign} · ${body.source === "adsb.lol" ? "adsb.lol (ODbL)" : body.source || "OpenSky Network"} · `, link);
+  panel.append(main, facts, src);
+}
+// Arrivals: a link to the tracking page (flight.html), through the device's share sheet
+// where there is one. Departures: a link to this board filtered to the flight, as before.
+function shareLabel(f) { return f.CHAORD === "A" ? "שתף מעקב" : "העתק קישור"; }
+async function shareFlight(f, btn) {
+  const asked = pinned?.key || norm(els.q.value);
+  const done = text => { btn.textContent = text; setTimeout(() => { btn.textContent = shareLabel(f); }, 2500); };
+  let url;
+  if (f.CHAORD === "A") {
+    url = TLV.trackingUrl(f, asked);
+  } else {
+    const hash = "#" + TLV.linkFor(f, asked);
+    url = location.href.split("#")[0] + hash;
+    history.replaceState(null, "", hash); // the address bar now holds the link too
+  }
+  if (f.CHAORD === "A" && navigator.share) {
+    const day = f.CHSTOL.slice(0, 10).split("-").reverse().slice(0, 2).map(Number).join(".");
+    try {
+      await navigator.share({
+        title: `מעקב טיסה ${primaryCode(f)}`,
+        text: `מעקב אחרי טיסה ${primaryCode(f)} מ${f.CHLOC1TH || f.CHLOC1T}, ${day}:`,
+        url,
+      });
+      return;
+    } catch (e) {
+      if (e.name === "AbortError") return;        // the person closed the share sheet
+    }                                             // anything else: fall back to copying
+  }
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(url).then(() => done("הקישור הועתק"), () => done("העתקה נכשלה"));
+  } else {
+    done("העתקה נכשלה");
+  }
+}
+
+// --- events ---
+els.q.addEventListener("input", () => { clearPin(); shown = PAGE; render(); });
+window.addEventListener("hashchange", () => { applyHash(); shown = PAGE; render(); });
+document.getElementById("search-form").addEventListener("submit", e => { e.preventDefault(); render(); });
+els.dirBtns.forEach(b => b.addEventListener("click", () => {
+  setDir(b.dataset.dir);
+  shown = PAGE; fillPlaces(); render();
+}));
+els.refresh.addEventListener("click", load);
+els.more.addEventListener("click", () => { shown += PAGE; render(); });
+setInterval(() => { if (!document.hidden) load(); }, AUTO_REFRESH_MS);
+
+load();
+</script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+name = "tlv-flight-collector"
+main = "worker.js"
+compatibility_date = "2026-10-01"
+# /health and /stats. No preview URLs: nothing here needs to be reachable per version.
+preview_urls = false
+
+[vars]
+# Pages allowed to call /stats from a browser (same list as worker/wrangler.toml).
+ALLOWED_ORIGINS = "https://davidi58.github.io,http://localhost:8765,http://127.0.0.1:8765"
+
+[triggers]
+# Every 15 minutes, at 2 minutes past: the source updates at about :00, :15, :30, :45,
+# so this picks up each update instead of fetching just before it.
+# Plus once a day at 01:05 UTC: rebuild flight_stats (STATS_CRON in worker.js).
+crons = ["2,17,32,47 * * * *", "5 1 * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "tlv-flights"
+database_id = "7dcb965b-a48e-4e6b-b6df-665522476607"
+
+# Off on purpose: invocation logs can include request details such as IP addresses.
+[observability]
+enabled = false
