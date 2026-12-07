@@ -227,7 +227,8 @@ function renderCard(state) {
   if (!flight) return;
   const f = flight;
   const arrival = f.CHAORD === "A";
-  const changed = f.CHPTOL && f.CHPTOL !== f.CHSTOL;
+  const changed = TLV.isNotable(f);
+  const differs = f.CHPTOL && f.CHPTOL !== f.CHSTOL;
   const cls = STATUS[f.CHRMINE] ?? "";
   card.className = "card" + (changed ? " changed" : "") + (cls === "bad" ? " cancelled" : "");
 
@@ -236,8 +237,9 @@ function renderCard(state) {
   const when = el("div", "when");
   const est = el("span", "est"); est.dir = "ltr"; est.textContent = hhmm(f.CHPTOL || f.CHSTOL);
   when.append(el("span", "when-label", label), est);
-  if (changed) {
-    const s = el("span", "sched"); s.append("במקום ", code(hhmm(f.CHSTOL)));
+  if (differs) {
+    // Struck through only when the shift is notable; a few minutes is just "planned: 14:35".
+    const s = el("span", "sched" + (changed ? " moved" : "")); s.append(changed ? "במקום " : "מתוכנן ", code(hhmm(f.CHSTOL)));
     when.append(s);
   } else if (state !== "landed" && state !== "expired") {
     when.append(el("span", "sched", "לפי התכנון"));
@@ -376,7 +378,7 @@ function delayRange(lo, hi) {
 }
 const delayWord = m => m === 0 ? "בזמן" : m > 0 ? `${m} דק׳ איחור` : `${-m} דק׳ לפני הזמן`;
 
-const sourceName = s => s === "adsb.lol" ? "adsb.lol (ODbL)" : s === "adsb.fi" ? "adsb.fi" : "OpenSky Network";
+const sourceName = s => s === "adsb.lol" ? "adsb.lol (ODbL)" : s || "";
 
 function showState(text) {
   $("state").hidden = false;
@@ -462,7 +464,7 @@ function demoStats(kind) {
 function demoPosition(kind) {
   if (kind !== "airborne") return { found: false };
   return {
-    found: true, data_time: Math.floor(Date.now() / 1000) - 20,
+    found: true, source: "adsb.lol", data_time: Math.floor(Date.now() / 1000) - 20,
     aircraft: { callsign: "ELY324", on_ground: false, altitude_ft: 31000, speed_kmh: 830, vertical_rate_mps: 0,
                 distance_to_tlv_km: 640, bearing_from_tlv_deg: 300, seconds_since_position: 4, icao24: "738abc" },
   };

@@ -7,7 +7,7 @@
 CREATE TABLE IF NOT EXISTS position_attempts (
     at_utc  TEXT NOT NULL,
     kind    TEXT NOT NULL,      -- probe (Cron, every 15 min) | live (a page asked)
-    source  TEXT NOT NULL,      -- adsb.lol | adsb.fi
+    source  TEXT NOT NULL,      -- adsb.lol (adsb.fi until 07.12.2026)
     status  INTEGER NOT NULL,   -- HTTP status; 0 = no answer within 6 s
     ms      INTEGER NOT NULL,
     found   INTEGER             -- live only: 1 aircraft found, 0 not found, NULL no answer

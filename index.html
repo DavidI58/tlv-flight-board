@@ -4,16 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>מתי היא נוחתת</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&family=IBM+Plex+Mono:wght@500;600&display=swap">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <style>
 /* Layout: one narrow column — search on top, a list of flight rows where the estimated time is the largest element */
 :root {
   --bg: #FAF8F5;
   --surface: #FFFFFF;
   --ink: #2B2B2B;
-  --muted: #7A7D82;
+  --muted: #66696E;
   --line: #E7E1D8;
   --slate: #2F4858;
   --accent: #7B2D3B;
@@ -24,8 +22,9 @@
   --warn-bg: #F6EBD9;
   --bad: #9E3B3B;
   --bad-bg: #F5E3E1;
-  --font-ui: "Heebo", "Segoe UI", Arial, sans-serif;
-  --font-code: "IBM Plex Mono", Consolas, "Courier New", monospace;
+  /* System fonts only: no font requests to a third party for each visitor. */
+  --font-ui: "Heebo", "Assistant", "Segoe UI", system-ui, Arial, sans-serif;
+  --font-code: "IBM Plex Mono", ui-monospace, Consolas, "Courier New", monospace;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -37,6 +36,7 @@
   }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; } /* .pos sets display, which would beat it */
 body {
   margin: 0; background: var(--bg); color: var(--ink);
   font-family: var(--font-ui); font-size: 15px; line-height: 1.5;
@@ -49,7 +49,7 @@ body {
   display: flex; flex-direction: column; gap: 20px;
 }
 header { display: flex; flex-direction: column; gap: 4px; }
-.eyebrow { font-family: var(--font-code); font-size: 12px; letter-spacing: .08em; color: var(--muted); direction: ltr; text-align: right; }
+.eyebrow { font-size: 13px; color: var(--muted); }
 h1 { margin: 0; font-size: 30px; font-weight: 800; color: var(--slate); text-wrap: balance; }
 .sub { margin: 0; color: var(--muted); max-width: 62ch; }
 
@@ -97,6 +97,7 @@ h1 { margin: 0; font-size: 30px; font-weight: 800; color: var(--slate); text-wra
 .sched { font-family: var(--font-code); font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .row.changed .sched { text-decoration: line-through; }
 .place { min-width: 0; display: flex; flex-direction: column; }
+.row > * { min-width: 0; }
 .city { font-size: 18px; font-weight: 700; }
 .city .iata { font-family: var(--font-code); font-size: 13px; font-weight: 500; color: var(--muted); margin-right: 8px; }
 .flight { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
@@ -110,7 +111,7 @@ h1 { margin: 0; font-size: 30px; font-weight: 800; color: var(--slate); text-wra
 .term { font-size: 12px; color: var(--muted); white-space: nowrap; }
 .share {
   font: inherit; font-size: 12px; color: var(--accent); background: transparent; border: 0;
-  padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap;
+  padding: 4px 0; min-height: 24px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap;
 }
 .share:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pos {
@@ -131,9 +132,19 @@ footer { font-size: 12px; color: var(--muted); border-top: 1px solid var(--line)
 footer a { color: var(--slate); }
 
 @media (max-width: 480px) {
-  h1 { font-size: 25px; }
+  /* Phone: the first flight should show without scrolling past the header. */
+  .wrap { padding-block: 16px 40px; gap: 14px; }
+  header { gap: 2px; }
+  h1 { font-size: 24px; }
+  .sub { display: none; }               /* the search box placeholder says the same */
+  .search { gap: 10px; }
+  .field input { padding: 11px 14px; font-size: 17px; }
+  .controls { flex-wrap: nowrap; gap: 8px; }
+  .seg button { padding: 5px 11px; }
+  .meta { gap: 6px; font-size: 12px; min-width: 0; }
+  #updated { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row { grid-template-columns: 78px 1fr; }
-  .side { grid-column: 2; flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; }
+  .side { grid-column: 2; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 4px 10px; min-width: 0; }
   .est { font-size: 22px; }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -145,9 +156,9 @@ footer a { color: var(--slate); }
 <body>
 <div class="wrap">
   <header>
-    <div class="eyebrow">TLV · LLBG · BEN GURION</div>
+    <div class="eyebrow">נחיתות והמראות · נתב״ג</div>
     <h1>מתי היא נוחתת?</h1>
-    <p class="sub">הקלידו עיר, מדינה, קוד שדה או מספר טיסה. הנתונים מגיעים בזמן אמת ממאגר הטיסות הפתוח של רשות שדות התעופה.</p>
+    <p class="sub">חיפוש לפי עיר, מדינה, קוד שדה או מספר טיסה. הנתונים מהמאגר הפתוח של רשות שדות התעופה.</p>
   </header>
 
   <form class="search" id="search-form" role="search">
@@ -174,13 +185,13 @@ footer a { color: var(--slate); }
   <button type="button" class="btn more" id="more" hidden>הצג עוד</button>
 
   <footer>
-    מקור: <a href="https://data.gov.il/dataset/flydata" target="_blank" rel="noopener">מאגר טיסות, data.gov.il</a> (רשות שדות התעופה), מתעדכן כל כ-15 דקות.
-    השעות בשעון ישראל. טיסות codeshare מאוחדות לשורה אחת לפי זמן, יעד וטרמינל זהים.
-    זה ממשק לדוגמה; לפני נסיעה כדאי לוודא מול חברת התעופה.
+    מקור: רשות שדות התעופה, באמצעות <a href="https://data.gov.il/he/datasets/airport_authority/flydata" target="_blank" rel="noopener noreferrer">data.gov.il</a>. מתעדכן כל כ-15 דקות, השעות בשעון ישראל. טיסות codeshare מאוחדות לשורה אחת.
+    פרויקט אישי שאינו קשור לרשות שדות התעופה או לחברות התעופה. המידע מוצג כמות שהוא, בלי אחריות לדיוקו; לפני נסיעה או איסוף יש לוודא מול חברת התעופה.
+    <a href="about.html">על האתר, תנאים ופרטיות</a>
   </footer>
 </div>
 
-<script src="shared.js"></script>
+<script src="shared.js?v=20261207"></script>
 <script>
 const { POSITION_API, API, RESOURCE, STATUS, COMPASS, nowIL, asMs, hhmm, addDays, dayLabel, fmtDur, titleCase,
         norm, flightCode, group, dayOf, parseFlightHash, callsignsFor, fetchPosition, positionAge } = TLV;
@@ -246,7 +257,7 @@ async function fetchFreshness() {
     if (lm) {
       const t = new Date(lm.replace(/\.\d+$/, "") + "Z");
       const mins = Math.max(0, Math.round((Date.now() - t) / 60000));
-      els.updated.textContent = `המאגר עודכן לפני ${mins} דק׳`;
+      els.updated.textContent = mins < 1 ? "המאגר עודכן עכשיו" : `המאגר עודכן לפני ${mins} דק׳`;
       els.updated.title = "עדכון אחרון במאגר: " + t.toLocaleTimeString("he-IL", { timeZone: "Asia/Jerusalem", hour: "2-digit", minute: "2-digit" });
     }
   } catch { /* keep the local timestamp */ }
@@ -389,14 +400,15 @@ function render() {
 function row(f) {
   const r = document.createElement("div");
   const cls = STATUS[f.CHRMINE] ?? "";
-  const changed = f.CHPTOL && f.CHPTOL !== f.CHSTOL;
+  const changed = TLV.isNotable(f);
+  const differs = f.CHPTOL && f.CHPTOL !== f.CHSTOL;
   r.className = "row" + (changed ? " changed" : "") + (cls === "bad" ? " cancelled" : "");
 
   const time = document.createElement("div"); time.className = "time";
   const est = document.createElement("span"); est.className = "est"; est.textContent = hhmm(f.CHPTOL || f.CHSTOL);
   est.title = dir === "A" ? "זמן נחיתה משוער" : "זמן המראה משוער";
   const sched = document.createElement("span"); sched.className = "sched";
-  sched.textContent = changed ? hhmm(f.CHSTOL) : "לפי התכנון";
+  sched.textContent = differs ? hhmm(f.CHSTOL) : "לפי התכנון";
   sched.title = "זמן מתוכנן";
   time.append(est, sched);
 

@@ -111,12 +111,14 @@ export default {
 // server time out with HTTP 522, while they answer from a home connection), so the default
 // source is a community ADS-B network that can be asked for one callsign at a time:
 // a few hundred bytes per answer instead of a 1.5 MB global snapshot.
-//   adsb.lol  data under ODbL, attribution required          (primary)
-//   adsb.fi   open data API, about 1 request a second allowed  (fallback)
+//   adsb.lol  data under ODbL 1.0, attribution required. Without an API key: 500 requests
+//             a day per IP address, and Cloudflare's outgoing addresses are shared with
+//             everyone, so 429 answers are expected (measured, see position_attempts).
+// adsb.fi was dropped on 07.12.2026: it always refused Cloudflare (403), and its terms
+// block an IP temporarily after repeated refused requests.
 
 const ADSB_SOURCES = [
   { name: "adsb.lol", url: cs => `https://api.adsb.lol/v2/callsign/${cs}` },
-  { name: "adsb.fi", url: cs => `https://opendata.adsb.fi/api/v2/callsign/${cs}` },
 ];
 const ADSB_CACHE_MS = 30 * 1000;   // every viewer of the same flight shares one lookup
 const adsbCache = new Map();       // callsign -> { at, result }

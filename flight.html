@@ -8,6 +8,7 @@
       content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://data.gov.il https://*.workers.dev; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>מעקב טיסה</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <!-- Link previews (WhatsApp, Telegram) are cached for days, so they name the page only,
      never a status or a time that would go stale. -->
 <meta property="og:title" content="מעקב טיסה · נתב״ג">
@@ -16,7 +17,7 @@
 <style>
 /* One flight, phone first: the status card sits above the fold at 360x640. */
 :root {
-  --bg: #FAF8F5; --surface: #FFFFFF; --ink: #2B2B2B; --muted: #75787D; --line: #E7E1D8;
+  --bg: #FAF8F5; --surface: #FFFFFF; --ink: #2B2B2B; --muted: #66696E; --line: #E7E1D8;
   --slate: #2F4858; --accent: #7B2D3B; --sand: #EFE6D4;
   --ok: #4F7356; --ok-bg: #E7EFE8; --warn: #8A5A1C; --warn-bg: #F6EBD9; --bad: #9E3B3B; --bad-bg: #F5E3E1;
   /* System fonts only: no font requests to a third party for each visitor. */
@@ -123,12 +124,12 @@ code, .code { direction: ltr; unicode-bidi: isolate; }
   </div>
 
   <footer>
-    <span>שעות, סטטוס וטרמינל: <a href="https://data.gov.il/dataset/flydata" target="_blank" rel="noopener noreferrer">רשות שדות התעופה, data.gov.il</a>, מתעדכן כל כ-15 דקות. השעות בשעון ישראל.</span>
-    <span>מיקום המטוס: רשתות ADS-B קהילתיות, <a href="https://adsb.lol" target="_blank" rel="noopener noreferrer">adsb.lol</a> (רישיון ODbL) ו-adsb.fi. המרחק הוא קו ישר; זמן הנחיתה הרשמי הוא זה שבכרטיס.</span>
-    <span>הדף מתעדכן לבד כל עוד הוא פתוח. הוא לא שומר עוגיות ולא אוסף מידע על מי שפותח אותו.</span>
+    <span>שעות, סטטוס וטרמינל: רשות שדות התעופה, באמצעות <a href="https://data.gov.il/he/datasets/airport_authority/flydata" target="_blank" rel="noopener noreferrer">data.gov.il</a>. מתעדכן כל כ-15 דקות, השעות בשעון ישראל.</span>
+    <span>מיקום המטוס: <a href="https://adsb.lol" target="_blank" rel="noopener noreferrer">adsb.lol</a>, ברישיון <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL 1.0</a>. המרחק הוא קו ישר; זמן הנחיתה הרשמי הוא זה שבכרטיס.</span>
+    <span>פרויקט אישי שאינו קשור לרשות שדות התעופה או לחברות התעופה. המידע מוצג כמות שהוא, בלי אחריות לדיוקו; לפני יציאה לשדה יש לוודא מול חברת התעופה. הדף לא שומר עוגיות ולא אוסף מידע על מי שפותח אותו. <a href="about.html">על האתר, תנאים ופרטיות</a></span>
   </footer>
 </div>
-<script src="shared.js"></script>
-<script src="flight.js"></script>
+<script src="shared.js?v=20261207"></script>
+<script src="flight.js?v=20261207"></script>
 </body>
 </html>

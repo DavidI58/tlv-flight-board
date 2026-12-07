@@ -53,6 +53,11 @@
   const fmtDur = m => m < 60 ? `${m} דק׳` : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")} ש׳`;
   const titleCase = s => (s || "").toLowerCase().replace(/\s+/g, " ").replace(/\b\w/g, c => c.toUpperCase());
 
+  // A shift smaller than this is not highlighted: the dataset moves estimates by a few
+  // minutes all the time, and highlighting every one turned most of the board burgundy.
+  const NOTABLE_MIN = 10;
+  const isNotable = f => !!f.CHPTOL && Math.abs(f.delay ?? 0) >= NOTABLE_MIN;
+
   const norm = s => (s || "").toString().toLowerCase().replace(/[\s'"׳״\-.]/g, "");
   const flightCode = r => `${r.CHOPER} ${String(r.CHFLTN).trim()}`;
 
@@ -170,7 +175,7 @@
 
   window.TLV = {
     POSITION_API, STATS_API, API, RESOURCE, ICAO, STATUS, COMPASS, fetchStats,
-    nowIL, asMs, hhmm, addDays, dayLabel, fmtDur, titleCase, norm, flightCode, group,
+    NOTABLE_MIN, isNotable, nowIL, asMs, hhmm, addDays, dayLabel, fmtDur, titleCase, norm, flightCode, group,
     dayOf, parseFlightHash, primaryCode, linkFor, trackingUrl,
     callsignsFor, fetchPosition, positionAge, datastore, sourceModified,
   };
