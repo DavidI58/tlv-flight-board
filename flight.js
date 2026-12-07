@@ -322,7 +322,7 @@ function renderPosition(state) {
   if (!a.on_ground && a.speed_kmh != null) bits.push(`${a.speed_kmh.toLocaleString("he-IL")} קמ״ש`);
   if (!a.on_ground && a.vertical_rate_mps != null && a.vertical_rate_mps < -2) bits.push("בירידה");
   const age = positionAge(p);
-  if (age != null) bits.push(age < 60 ? `המיקום מלפני ${age} שנ׳` : `המיקום מלפני ${Math.round(age / 60)} דק׳`);
+  if (age != null) bits.push(age < 5 ? "המיקום עדכני" : age < 60 ? `המיקום מלפני ${age} שנ׳` : `המיקום מלפני ${Math.round(age / 60)} דק׳`);
   facts.textContent = bits.join(" · ");
   box.append(main, facts, el("div", "pos-src", `${a.callsign} · ${sourceName(p.source)}`));
 }
