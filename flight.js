@@ -293,7 +293,7 @@ function renderPosition(state) {
   }
   if (!canTrack()) {
     box.append(el("div", "pos-main", "המטוס עוד לא באוויר"));
-    note(`המיקום יופיע כאן כשהטיסה תתקרב, מכ-${TRACK_HOURS_BEFORE} שעות לפני הנחיתה.`);
+    note("המיקום יופיע כאן אחרי שהמטוס ימריא.");
     return;
   }
   const p = lastPosition;
