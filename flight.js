@@ -197,8 +197,8 @@ function renderHeader() {
   }
   const lead = primaryCode(flight, link.key);
   const place = flight.CHLOC1TH || titleCase(flight.CHLOC1T || flight.CHLOC1D);
-  title.append(code(lead), ` ${flight.CHAORD === "A" ? "מ" : "ל"}${place}`);
-  document.title = `${lead} · ${flight.CHAORD === "A" ? "מ" : "ל"}${place}`;
+  title.append(code(lead), ` · ${place}`);
+  document.title = `${lead} · ${place}`;
   const airline = titleCase(flight.airlines[flight.codes.indexOf(lead)]);
   $("eyebrow").textContent = `${flight.CHAORD === "A" ? "נחיתה" : "המראה"} · ${dayLabel(flight.CHSTOL.slice(0, 10))}`;
   const also = $("also");
@@ -357,25 +357,34 @@ function renderHistory(state) {
   }
   const label = `${row.airline} ${row.flight_no}`;
   const since = row.first_day.split("-").reverse().slice(0, 2).map(Number).join(".");
-  const main = el("div", "hist-main");
-  main.append(`ב-${row.n} הנחיתות של `, code(label), ` מאז ${since}: בדרך כלל `);
-  main.append(el("b", null, delayRange(row.p25, row.p75)), ".");
-  box.append(main);
-  box.append(el("div", null, `ב-${row.pct_over_15}% מהן האיחור היה יותר מ-15 דק׳. החציון: ${delayWord(row.p50)}.`));
+  box.append(historyHeadline(row.p25, row.p75));
+  const basis = el("div", "hist-basis");
+  basis.append(`לפי ${row.n} נחיתות של `, code(label), ` מאז ${since} · ב-${row.pct_over_15}% מהן איחור של יותר מ-15 דק׳ · חציון: ${delayWord(row.p50)}`);
+  box.append(basis);
   if (row.n_expected && row.n / row.n_expected < 0.8) {
     note(`לחלק מהטיסות לא נרשמה שעת נחיתה (${row.n} מתוך ${row.n_expected}), ולכן המדגם חלקי.`);
   }
   note("לפי שעות הנחיתה שפרסמה רשות שדות התעופה. זה מה שקרה בטיסות קודמות, לא תחזית לטיסה הזו: השעה בכרטיס היא העדכנית.");
 }
 
-// p25..p75 in words: "between 5 and 20 minutes late", "between 10 and 3 minutes early",
-// "between 5 minutes early and 10 minutes late".
-function delayRange(lo, hi) {
-  if (Math.abs(lo) <= 2 && Math.abs(hi) <= 2) return "בזמן";
-  if (lo >= 0) return `בין ${lo} ל-${hi} דק׳ איחור`;
-  if (hi <= 0) return `בין ${-hi} ל-${-lo} דק׳ לפני הזמן`;
-  return `בין ${-lo} דק׳ לפני הזמן ל-${hi} דק׳ איחור`;
+// The answer in one line: "usually lands 5-20 min late". The range is the middle half of
+// past landings (p25..p75); numbers sit in an LTR island so "7–29" does not flip.
+function historyHeadline(lo, hi) {
+  const h = el("div", "hist-head");
+  const nums = (a, b) => { const n = el("bdi", "hist-range", `${a}–${b}`); n.dir = "ltr"; return n; };
+  if (Math.abs(lo) <= 2 && Math.abs(hi) <= 2) {
+    h.append("בדרך כלל נוחתת ", el("span", "hist-range", "בזמן"));
+  } else if (lo >= 0) {
+    h.append("בדרך כלל נוחתת באיחור של ", nums(lo, hi), " דק׳");
+  } else if (hi <= 0) {
+    h.append("בדרך כלל נוחתת ", nums(-hi, -lo), " דק׳ לפני הזמן");
+  } else {
+    h.append("בדרך כלל נוחתת בין ", el("span", "hist-range", `${-lo} דק׳ לפני הזמן`), " ל-",
+             el("span", "hist-range", `${hi} דק׳ איחור`));
+  }
+  return h;
 }
+
 const delayWord = m => m === 0 ? "בזמן" : m > 0 ? `${m} דק׳ איחור` : `${-m} דק׳ לפני הזמן`;
 
 const sourceName = s => s === "adsb.lol" ? "adsb.lol (ODbL)" : s || "";

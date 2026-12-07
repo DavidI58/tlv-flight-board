@@ -414,7 +414,7 @@ function row(f) {
 
   const place = document.createElement("div"); place.className = "place";
   const city = document.createElement("div"); city.className = "city";
-  city.textContent = (dir === "A" ? "מ" : "ל") + (f.CHLOC1TH || f.CHLOC1T || f.CHLOC1D);
+  city.textContent = f.CHLOC1TH || f.CHLOC1T || f.CHLOC1D;
   const iata = document.createElement("span"); iata.className = "iata"; iata.textContent = f.CHLOC1; iata.dir = "ltr";
   city.append(iata);
   const fl = document.createElement("div"); fl.className = "flight";
