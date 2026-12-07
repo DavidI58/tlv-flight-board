@@ -13,10 +13,25 @@ const { STATUS, COMPASS, nowIL, asMs, hhmm, dayLabel, fmtDur, titleCase, norm, g
 
 const STATUS_MS = 5 * 60 * 1000;
 const POSITION_MS = 90 * 1000;
-// Position is looked up only from this many hours before the estimated landing. The
-// dataset has no take-off time at the origin, so this stands in for "after take-off":
-// the longest flights to TLV are about 13 hours.
-const TRACK_HOURS_BEFORE = 14;
+// When to start looking for the aircraft. The dataset has no take-off time at the origin,
+// so the flight duration is estimated from the great-circle distance to TLV (airports.js,
+// from OurAirports): distance / 800 km/h + 30 min for take-off and landing. Long flights
+// westbound into headwinds or around closed airspace take longer than that (Bangkok:
+// 9.2 h estimated, about 11 h real), so the window adds 25% and one more hour. Before the
+// window the page says "not airborne yet" without asking; an origin missing from
+// airports.js falls back to 14 h, longer than any flight to TLV.
+const TRACK_HOURS_FALLBACK = 14;
+const TLV_POS = [32.0114, 34.8867];
+function trackHoursBefore(f) {
+  const at = (window.TLV_AIRPORTS || {})[f.CHLOC1];
+  if (!at) return TRACK_HOURS_FALLBACK;
+  const r = Math.PI / 180;
+  const h = Math.sin((at[0] - TLV_POS[0]) * r / 2) ** 2 +
+            Math.cos(at[0] * r) * Math.cos(TLV_POS[0] * r) * Math.sin((at[1] - TLV_POS[1]) * r / 2) ** 2;
+  const km = 2 * 6371 * Math.asin(Math.sqrt(h));
+  const estimated = km / 800 + 0.5;
+  return Math.min(TRACK_HOURS_FALLBACK, Math.max(1.5, estimated * 1.25 + 1));
+}
 
 const STATES = {
   invalid:   "הקישור לא תקין",
@@ -114,7 +129,7 @@ function canTrack() {
   if (!demo && !TLV.POSITION_API) return false;
   if (!callsignsFor(flight).length) return false;
   const h = hoursUntil(flight.CHPTOL || flight.CHSTOL);
-  return h < TRACK_HOURS_BEFORE && h > -1;
+  return h < trackHoursBefore(flight) && h > -1;
 }
 
 async function refreshPosition() {
