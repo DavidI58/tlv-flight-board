@@ -46,6 +46,7 @@ let lastStatusAt = 0;
 let lastPosition = null;   // last /position answer
 let stats = null;          // rows from /stats, or "error"
 let statsFor = "";         // the flight numbers stats was fetched for
+const shownTimes = new Map();   // what the time tiles showed, so only changed tiles turn over
 let timers = [];
 
 // ---------------------------------------------------------------- data
@@ -230,12 +231,13 @@ function renderCard(state) {
   const changed = TLV.isNotable(f);
   const differs = f.CHPTOL && f.CHPTOL !== f.CHSTOL;
   const cls = STATUS[f.CHRMINE] ?? "";
-  card.className = "card" + (changed ? " changed" : "") + (cls === "bad" ? " cancelled" : "");
+  card.className = "card" + (changed ? " changed" : "") + (changed && f.delay > 0 ? " late" : "") + (cls === "bad" ? " cancelled" : "");
 
   const label = state === "landed" || state === "expired" ? (arrival ? "נחתה ב-" : "המריאה ב-")
     : (arrival ? "נחיתה צפויה" : "המראה צפויה");
   const when = el("div", "when");
-  const est = el("span", "est"); est.dir = "ltr"; est.textContent = hhmm(f.CHPTOL || f.CHSTOL);
+  const est = el("span", "est");
+  est.append(TLV.flaps(hhmm(f.CHPTOL || f.CHSTOL), "card", shownTimes));
   when.append(el("span", "when-label", label), est);
   if (differs) {
     // Struck through only when the shift is notable; a few minutes is just "planned: 14:35".
@@ -246,9 +248,9 @@ function renderCard(state) {
   }
 
   const facts = el("div", "facts");
-  facts.append(el("span", "pill " + cls, f.CHRMINH || f.CHRMINE));
+  facts.append(el("span", "pill " + cls + (f.CHRMINE === "LANDING" ? " blink" : ""), f.CHRMINH || f.CHRMINE));
   if (Math.abs(f.delay) >= 10 && cls !== "bad") {
-    facts.append(el("span", "delta", f.delay > 0 ? `איחור של ${fmtDur(f.delay)}` : `מוקדם ב-${fmtDur(-f.delay)}`));
+    facts.append(el("span", "delta" + (f.delay < 0 ? " early" : ""), f.delay > 0 ? `איחור של ${fmtDur(f.delay)}` : `מוקדם ב-${fmtDur(-f.delay)}`));
   }
   const term = el("span", null, "טרמינל ");
   term.append(code(String(f.CHTERM)));

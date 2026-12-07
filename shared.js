@@ -157,6 +157,27 @@
     return (await res.json()).flights || [];
   }
 
+  // ---- split-flap tiles (styles in theme.css) ----
+  // One tile per character. memo remembers what each key showed last time, so only tiles
+  // whose character changed turn over. Screen readers get the text once, not tile by tile.
+  function flaps(text, key, memo) {
+    const box = document.createElement("span");
+    box.className = "flaps";
+    box.setAttribute("role", "img");
+    box.setAttribute("aria-label", text);
+    const before = memo ? memo.get(key) : undefined;
+    [...text].forEach((ch, i) => {
+      const t = document.createElement("span");
+      t.className = "flap" + (ch === ":" || ch === " " ? " sep" : "");
+      t.textContent = ch;
+      t.setAttribute("aria-hidden", "true");
+      if (before !== undefined ? before[i] !== ch : true) if (ch !== " " && ch !== ":") t.classList.add("flip");
+      box.append(t);
+    });
+    if (memo) memo.set(key, text);
+    return box;
+  }
+
   // ---- data.gov.il ----
   async function datastore(params) {
     const q = new URLSearchParams({ resource_id: RESOURCE, ...params });
@@ -175,7 +196,7 @@
 
   window.TLV = {
     POSITION_API, STATS_API, API, RESOURCE, ICAO, STATUS, COMPASS, fetchStats,
-    NOTABLE_MIN, isNotable, nowIL, asMs, hhmm, addDays, dayLabel, fmtDur, titleCase, norm, flightCode, group,
+    NOTABLE_MIN, isNotable, flaps, nowIL, asMs, hhmm, addDays, dayLabel, fmtDur, titleCase, norm, flightCode, group,
     dayOf, parseFlightHash, primaryCode, linkFor, trackingUrl,
     callsignsFor, fetchPosition, positionAge, datastore, sourceModified,
   };

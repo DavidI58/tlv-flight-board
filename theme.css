@@ -1,0 +1,90 @@
+/* Shared look of all pages: an airport split-flap board in the site's muted palette.
+   Dark mode: a slate board with sand characters. Light mode: a light page with dark text,
+   and the tiles unchanged (dark islands that carry the times).
+   Each page keeps only its own layout rules. */
+
+:root {
+  /* page */
+  --bg: #FAF8F5;
+  --surface: #FFFFFF;        /* the board / cards */
+  --board-edge: #FFFFFF;     /* outline of the board: invisible in light mode */
+  --ink: #2B2B2B;
+  --muted: #66696E;          /* about 5:1 on --bg and --surface */
+  --line: #EFEAE2;
+  --slate: #2F4858;          /* headings */
+  --accent: #7B2D3B;         /* links and buttons */
+  --sand: #EFE6D4;           /* quiet panels */
+  --ok: #4F7356;
+  --warn: #8A5A1C;
+  --bad: #9E3B3B;            /* late, cancelled */
+
+  /* tiles: the same in both modes */
+  --flap: #2C3C47;
+  --flap-hi: #31424E;
+  --flap-edge: #18222A;
+  --flap-char: #EFE6D4;
+  --flap-late: #E3A0A9;
+  --flap-dim: #8A959C;
+
+  /* System fonts only: no font requests to a third party for each visitor. */
+  --font-ui: "Heebo", "Assistant", "Segoe UI", system-ui, Arial, sans-serif;
+  --font-code: "IBM Plex Mono", ui-monospace, Consolas, "Courier New", monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1A242C;
+    --surface: #22303A;
+    --board-edge: #2B3944;
+    --ink: #EFE6D4;
+    --muted: #9AA6AE;
+    --line: #2F3F4A;
+    --slate: #EFE6D4;
+    --accent: #E3A0A9;
+    --sand: #2C3C47;
+    --ok: #A9C9AE;
+    --warn: #E3C08A;
+    --bad: #E3A0A9;
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }   /* rules that set display would otherwise beat it */
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-ui); }
+
+/* Status: a coloured word, as on a departure board (no pill background). */
+.pill { font-weight: 700; letter-spacing: .01em; white-space: nowrap; color: var(--ink); }
+.pill.ok { color: var(--ok); }
+.pill.warn { color: var(--warn); }
+.pill.bad { color: var(--bad); }
+
+/* --- split-flap tiles (made by TLV.flaps in shared.js) ---------------------------- */
+.flaps { display: inline-flex; gap: 2px; direction: ltr; vertical-align: middle; }
+.flap {
+  position: relative; display: inline-grid; place-items: center;
+  width: 1.05em; height: 1.45em; border-radius: 3px;
+  background: linear-gradient(to bottom, var(--flap-hi) 0 50%, var(--flap) 50% 100%);
+  font-family: var(--font-code); font-weight: 600; line-height: 1; color: var(--flap-char);
+  box-shadow: 0 1px 0 #141C22;
+}
+.flap::after { content: ""; position: absolute; inset: 50% 0 auto; height: 1px; background: var(--flap-edge); }
+/* The colon is not a tile: it sits on the page, in the page's text colour. */
+.flap.sep { background: none; box-shadow: none; width: .45em; color: var(--ink); }
+.flap.sep::after { display: none; }
+.late .flap { color: var(--flap-late); }
+.late .flap.sep { color: var(--bad); }
+.cancelled .flap { color: var(--flap-dim); text-decoration: line-through; }
+
+/* A tile whose character changed turns over once. The character is visible at rest, so
+   nothing is hidden where animations do not run. Off for reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .flap.flip { animation: flap-flip .42s cubic-bezier(.3,.7,.4,1); }
+  @keyframes flap-flip {
+    0% { transform: rotateX(-80deg); filter: brightness(1.5); }
+    60% { transform: rotateX(10deg); }
+    100% { transform: none; filter: none; }
+  }
+  .pill.blink { animation: flap-blink 1.6s steps(2, start) infinite; }
+  @keyframes flap-blink { to { opacity: .35; } }
+}

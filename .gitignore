@@ -10,3 +10,4 @@ node_modules/
 # Kept local, not published (07.12.2026): planning documents and the finished CPU spike.
 docs/
 spike/
+prototypes/
